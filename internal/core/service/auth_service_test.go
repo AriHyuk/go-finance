@@ -61,7 +61,7 @@ func TestAuthService_Register(t *testing.T) {
 	t.Run("should register user successfully", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		mockRepo.On("Create", mock.Anything, mock.MatchedBy(func(user *domain.User) bool {
 			return user.Email == "test@example.com" && user.FullName == "Test User"
@@ -88,7 +88,7 @@ func TestAuthService_Register(t *testing.T) {
 	t.Run("should fail with duplicate email", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		mockRepo.On("Create", mock.Anything, mock.Anything).Return(domain.ErrDuplicateEmail)
 
@@ -111,7 +111,7 @@ func TestAuthService_Register(t *testing.T) {
 	t.Run("should fail with invalid email", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		req := domain.RegisterRequest{
 			Email:    "invalid-email",
@@ -131,7 +131,7 @@ func TestAuthService_Register(t *testing.T) {
 	t.Run("should fail with short password", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		req := domain.RegisterRequest{
 			Email:    "test@example.com",
@@ -151,7 +151,7 @@ func TestAuthService_Register(t *testing.T) {
 	t.Run("should fail with empty full name", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		req := domain.RegisterRequest{
 			Email:    "test@example.com",
@@ -171,7 +171,7 @@ func TestAuthService_Register(t *testing.T) {
 	t.Run("should fail when password exceeds 72 UTF-8 bytes", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		// 20 multi-byte emojis = 20 runes (passes max=72), but 80 bytes (> 72-byte bcrypt limit)
 		req := domain.RegisterRequest{
@@ -201,7 +201,7 @@ func TestAuthService_Login(t *testing.T) {
 	t.Run("should login successfully with valid credentials", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		// Create a user with hashed password
 		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("SecurePass123"), 12)
@@ -236,7 +236,7 @@ func TestAuthService_Login(t *testing.T) {
 	t.Run("should fail with invalid password", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("CorrectPassword"), 12)
 		existingUser := &domain.User{
@@ -266,7 +266,7 @@ func TestAuthService_Login(t *testing.T) {
 	t.Run("should fail with non-existent user", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		mockRepo.On("FindByEmail", mock.Anything, "nonexistent@example.com").Return(nil, domain.ErrUserNotFound)
 
@@ -288,7 +288,7 @@ func TestAuthService_Login(t *testing.T) {
 	t.Run("should fail with invalid email format", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		req := domain.LoginRequest{
 			Email:    "invalid-email",
@@ -315,7 +315,7 @@ func TestAuthService_ValidateToken(t *testing.T) {
 	t.Run("should validate valid token successfully", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		// First, create a valid token by logging in
 		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("SecurePass123"), 12)
@@ -349,7 +349,7 @@ func TestAuthService_ValidateToken(t *testing.T) {
 	t.Run("should fail with invalid token", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		invalidToken := "invalid.token.here"
 
@@ -365,7 +365,7 @@ func TestAuthService_ValidateToken(t *testing.T) {
 	t.Run("should fail with empty token", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		// Act
 		userID, err := authService.ValidateToken("")
@@ -381,10 +381,10 @@ func TestAuthService_ValidateToken(t *testing.T) {
 		mockRepo := new(MockUserRepository)
 		
 		// Create service with different secret
-		differentSecretService := service.NewAuthService(mockRepo, "different-secret")
+		differentSecretService := service.NewAuthService(mockRepo, "different-secret", 15*time.Minute)
 		
 		// Create token with original secret
-		originalService := service.NewAuthService(mockRepo, jwtSecret)
+		originalService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 		
 		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("SecurePass123"), 12)
 		existingUser := &domain.User{
@@ -418,7 +418,7 @@ func TestAuthService_ValidateToken(t *testing.T) {
 	t.Run("should fail with expired token", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		expiredClaims := jwt.RegisteredClaims{
 			Subject:   uuid.New().String(),
@@ -440,7 +440,7 @@ func TestAuthService_ValidateToken(t *testing.T) {
 	t.Run("should fail with nil UUID or invalid subject", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		for _, subject := range []string{"", uuid.Nil.String(), "not-a-uuid"} {
 			claims := jwt.RegisteredClaims{
@@ -472,7 +472,7 @@ func TestAuthService_RepositoryErrors(t *testing.T) {
 	t.Run("should handle repository error during registration", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		mockRepo.On("Create", mock.Anything, mock.Anything).Return(errors.New("database connection error"))
 
@@ -494,7 +494,7 @@ func TestAuthService_RepositoryErrors(t *testing.T) {
 	t.Run("should handle repository error during login", func(t *testing.T) {
 		// Arrange
 		mockRepo := new(MockUserRepository)
-		authService := service.NewAuthService(mockRepo, jwtSecret)
+		authService := service.NewAuthService(mockRepo, jwtSecret, 15*time.Minute)
 
 		mockRepo.On("FindByEmail", mock.Anything, "test@example.com").Return(nil, errors.New("database connection error"))
 
@@ -510,5 +510,50 @@ func TestAuthService_RepositoryErrors(t *testing.T) {
 		assert.Error(t, err)
 		assert.Nil(t, result)
 		mockRepo.AssertExpectations(t)
+	})
+}
+
+func TestAuthService_JWTExpiryConfig(t *testing.T) {
+	jwtSecret := "test-jwt-secret-key-for-testing"
+
+	t.Run("should apply custom expiry duration and fallback when non-positive", func(t *testing.T) {
+		hashedPassword, _ := bcrypt.GenerateFromPassword([]byte("SecurePass123"), bcrypt.MinCost)
+		existingUser := &domain.User{
+			ID:           uuid.New(),
+			Email:        "test@example.com",
+			PasswordHash: string(hashedPassword),
+			FullName:     "Test User",
+		}
+
+		cases := []struct {
+			name     string
+			input    time.Duration
+			expected time.Duration
+		}{
+			{name: "custom 45m", input: 45 * time.Minute, expected: 45 * time.Minute},
+			{name: "fallback 15m when zero", input: 0, expected: 15 * time.Minute},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				mockRepo := new(MockUserRepository)
+				mockRepo.On("FindByEmail", mock.Anything, "test@example.com").Return(existingUser, nil)
+				authService := service.NewAuthService(mockRepo, jwtSecret, tc.input)
+
+				resp, err := authService.Login(context.Background(), domain.LoginRequest{
+					Email:    "test@example.com",
+					Password: "SecurePass123",
+				})
+				assert.NoError(t, err)
+
+				parsed, err := jwt.ParseWithClaims(resp.AccessToken, &jwt.RegisteredClaims{}, func(token *jwt.Token) (interface{}, error) {
+					return []byte(jwtSecret), nil
+				})
+				assert.NoError(t, err)
+				claims := parsed.Claims.(*jwt.RegisteredClaims)
+				assert.Equal(t, tc.expected, claims.ExpiresAt.Time.Sub(claims.IssuedAt.Time))
+				mockRepo.AssertExpectations(t)
+			})
+		}
 	})
 }

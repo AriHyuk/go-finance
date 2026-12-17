@@ -1,50 +1,53 @@
 package rest
 
 import (
+	"context"
 	"go-finance/internal/core/port"
 	"go-finance/internal/middleware"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// NewRouter creates and configures the Gin router with all routes and middleware
-// This function encapsulates all route registration logic, keeping main.go clean
-func NewRouter(authHandler *AuthHandler, authService port.AuthService, dbPool *pgxpool.Pool) *gin.Engine {
-	r := gin.Default()
+// DBPinger abstracts database readiness checks for health probes and testability.
+type DBPinger interface {
+	Ping(ctx context.Context) error
+}
+
+// NewRouter creates and configures the Gin router with all routes and middleware.
+func NewRouter(
+	authHandler *AuthHandler,
+	authService port.AuthService,
+	db DBPinger,
+	log *slog.Logger,
+	isProduction bool,
+) *gin.Engine {
+	if log == nil {
+		log = slog.Default()
+	}
+	if isProduction {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery())
+
+	// Standard Kubernetes/Docker probes at root
+	r.GET("/health", livenessHandler)
+	r.GET("/ready", readinessHandler(db, log))
 
 	// ========================================
 	// API GROUP - All routes under /api
 	// ========================================
 	apiGroup := r.Group("/api")
 	{
-		// Health check endpoint
-		apiGroup.GET("/health", func(c *gin.Context) {
-			// Check database status
-			err := dbPool.Ping(c.Request.Context())
-			status := "ok"
-			dbStatus := "connected"
-			httpCode := http.StatusOK
-
-			if err != nil {
-				status = "degraded"
-				dbStatus = "disconnected: " + err.Error()
-				httpCode = http.StatusServiceUnavailable
-			}
-
-			c.JSON(httpCode, gin.H{
-				"status":   status,
-				"database": dbStatus,
-				"service":  "go-finance",
-			})
-		})
+		// Keep /api/health for backward compatibility without leaking internal DB errors
+		apiGroup.GET("/health", readinessHandler(db, log))
 
 		// ========================================
 		// PUBLIC ROUTES (No Authentication)
 		// ========================================
-
-		// Authentication routes - /api/auth/*
 		authGroup := apiGroup.Group("/auth")
 		{
 			authGroup.POST("/register", authHandler.Register)
@@ -54,28 +57,62 @@ func NewRouter(authHandler *AuthHandler, authService port.AuthService, dbPool *p
 		// ========================================
 		// PROTECTED ROUTES (Require JWT)
 		// ========================================
+		protectedGroup := apiGroup.Group("")
+		protectedGroup.Use(middleware.JWTGuard(authService))
+		{
+			protectedGroup.GET("/protected", func(c *gin.Context) {
+				userID, exists := middleware.GetUserIDFromContext(c)
+				if !exists {
+					c.JSON(http.StatusUnauthorized, gin.H{
+						"error":   "unauthorized",
+						"message": "User ID not found in context",
+					})
+					return
+				}
 
-		// Apply JWT middleware to protected routes
-		apiGroup.Use(middleware.JWTGuard(authService))
-
-		// Demo protected endpoint to show JWT middleware in action
-		apiGroup.GET("/protected", func(c *gin.Context) {
-			// Get user ID injected by JWT middleware
-			userID, exists := middleware.GetUserIDFromContext(c)
-			if !exists {
-				c.JSON(http.StatusUnauthorized, gin.H{
-					"error":   "unauthorized",
-					"message": "User ID not found in context",
+				c.JSON(http.StatusOK, gin.H{
+					"message": "This is a protected endpoint",
+					"user_id": userID.String(),
 				})
-				return
-			}
-
-			c.JSON(http.StatusOK, gin.H{
-				"message": "This is a protected endpoint",
-				"user_id": userID.String(),
 			})
-		})
+		}
 	}
 
 	return r
+}
+
+func livenessHandler(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"status":  "ok",
+		"service": "go-finance",
+	})
+}
+
+func readinessHandler(db DBPinger, log *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if db == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"status":   "degraded",
+				"database": "disconnected",
+				"service":  "go-finance",
+			})
+			return
+		}
+
+		if err := db.Ping(c.Request.Context()); err != nil {
+			log.Error("database readiness check failed", slog.Any("error", err))
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"status":   "degraded",
+				"database": "disconnected",
+				"service":  "go-finance",
+			})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{
+			"status":   "ok",
+			"database": "connected",
+			"service":  "go-finance",
+		})
+	}
 }

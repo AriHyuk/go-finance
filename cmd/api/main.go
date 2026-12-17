@@ -1,62 +1,93 @@
 package main
 
 import (
-	"fmt"
-	"log"
-
+	"context"
+	"errors"
 	"go-finance/internal/adapter/handler/rest"
 	"go-finance/internal/adapter/repository/postgres"
+	"go-finance/internal/config"
 	"go-finance/internal/core/service"
 	"go-finance/pkg/database"
-
-	"github.com/spf13/viper"
+	"go-finance/pkg/logger"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 )
 
 func main() {
-	// --- 1. LOAD CONFIGURATION ---
-	viper.SetConfigFile(".env")
-	viper.AutomaticEnv()
-
-	if err := viper.ReadInConfig(); err != nil {
-		log.Println("Warning: Cannot read .env file:", err)
+	if err := run(); err != nil {
+		os.Exit(1)
 	}
+}
 
-	// Validate critical configuration (fail-fast)
-	jwtSecret := viper.GetString("JWT_SECRET")
-	if jwtSecret == "" {
-		log.Fatal("❌ FATAL: JWT_SECRET is required")
-	}
-
-	// --- 2. CONNECT TO DATABASE ---
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s",
-		viper.GetString("DB_USER"),
-		viper.GetString("DB_PASSWORD"),
-		viper.GetString("DB_HOST"),
-		viper.GetString("DB_PORT"),
-		viper.GetString("DB_NAME"),
-	)
-
-	dbPool, err := database.NewPostgresConnection(dsn)
+func run() error {
+	cfg, err := config.LoadDefault()
 	if err != nil {
-		log.Fatalf("❌ Failed to connect to database: %v", err)
+		slog.Error("failed to load configuration", slog.Any("error", err))
+		return err
+	}
+
+	log := logger.New(cfg.IsProduction())
+	if cfg.IsJWTSecretWeak() {
+		log.Warn("JWT_SECRET is shorter than recommended 32 bytes", slog.Int("bytes", len(cfg.JWTSecret)))
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	dbPool, err := database.NewPostgresConnection(ctx, cfg.DatabaseDSN(), log)
+	if err != nil {
+		log.Error("failed to connect to database", slog.Any("error", err))
+		return err
 	}
 	defer dbPool.Close()
 
-	// --- 3. DEPENDENCY INJECTION (Clean Architecture Wiring) ---
+	// Clean Architecture wiring
 	userRepo := postgres.NewUserRepository(dbPool)
-	authService := service.NewAuthService(userRepo, jwtSecret)
-	authHandler := rest.NewAuthHandler(authService)
+	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
+	authHandler := rest.NewAuthHandler(authService, log)
+	router := rest.NewRouter(authHandler, authService, dbPool, log, cfg.IsProduction())
 
-	// --- 4. SETUP ROUTER & START SERVER ---
-	router := rest.NewRouter(authHandler, authService, dbPool)
-
-	port := viper.GetString("APP_PORT")
-	if port == "" || port[0] != ':' {
-		port = ":8080"
+	srv := &http.Server{
+		Addr:              cfg.AppPort,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
-	log.Printf("🚀 Server running on port %s", port)
-	if err := router.Run(port); err != nil {
-		log.Fatalf("Failed to start server: %v", err)
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("server starting", slog.String("addr", cfg.AppPort), slog.String("env", cfg.AppEnv))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			log.Error("server exited with error", slog.Any("error", err))
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		log.Info("shutdown signal received")
 	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Error("graceful shutdown failed", slog.Any("error", err))
+		return err
+	}
+
+	log.Info("server stopped gracefully")
+	return nil
 }
