@@ -17,13 +17,14 @@ type DBPinger interface {
 
 // RouterDeps groups dependencies required to configure the HTTP router.
 type RouterDeps struct {
-	AuthHandler     *AuthHandler
-	WalletHandler   *WalletHandler
-	CategoryHandler *CategoryHandler
-	AuthService     port.AuthService
-	DB              DBPinger
-	Log             *slog.Logger
-	IsProduction    bool
+	AuthHandler        *AuthHandler
+	WalletHandler      *WalletHandler
+	CategoryHandler    *CategoryHandler
+	TransactionHandler *TransactionHandler
+	AuthService        port.AuthService
+	DB                 DBPinger
+	Log                *slog.Logger
+	IsProduction       bool
 }
 
 // NewRouter creates and configures the Gin router with all routes and middleware.
@@ -103,6 +104,17 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					categoriesGroup.GET("/:id", deps.CategoryHandler.GetByID)
 					categoriesGroup.PATCH("/:id", deps.CategoryHandler.Update)
 					categoriesGroup.DELETE("/:id", deps.CategoryHandler.Delete)
+				}
+			}
+
+			if deps.TransactionHandler != nil {
+				txGroup := protectedGroup.Group("/transactions")
+				{
+					txGroup.POST("", deps.TransactionHandler.Create)
+					txGroup.GET("", deps.TransactionHandler.List)
+					txGroup.GET("/:id", deps.TransactionHandler.GetByID)
+					txGroup.PATCH("/:id", deps.TransactionHandler.Update)
+					txGroup.DELETE("/:id", deps.TransactionHandler.Delete)
 				}
 			}
 		}
