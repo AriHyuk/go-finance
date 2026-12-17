@@ -17,6 +17,9 @@ services:
       - DB_NAME=${POSTGRES_DB:?POSTGRES_DB is required}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - JWT_EXPIRY_MINUTES=${JWT_EXPIRY_MINUTES:-15}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      - AUTH_RATE_LIMIT_RPM=${AUTH_RATE_LIMIT_RPM:-10}
+      - AUTH_RATE_LIMIT_BURST=${AUTH_RATE_LIMIT_BURST:-5}
     depends_on:
       db_finance:
         condition: service_healthy

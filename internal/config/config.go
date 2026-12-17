@@ -14,26 +14,31 @@ import (
 )
 
 const (
-	defaultAppEnv           = "development"
-	defaultAppPort          = ":8080"
-	defaultDBHost           = "localhost"
-	defaultDBPort           = "5432"
-	defaultJWTExpiryMinutes = 15
-	minRecommendedSecretLen = 32
+	defaultAppEnv             = "development"
+	defaultAppPort            = ":8080"
+	defaultDBHost             = "localhost"
+	defaultDBPort             = "5432"
+	defaultJWTExpiryMinutes   = 15
+	defaultAuthRateLimitRPM   = 10
+	defaultAuthRateLimitBurst = 5
+	minRecommendedSecretLen   = 32
 )
 
 // Config holds application configuration loaded from environment variables and optional .env files.
 type Config struct {
-	AppEnv     string
-	AppPort    string
-	DBHost     string
-	DBPort     string
-	DBUser     string
-	DBPassword string
-	DBName     string
-	DBSSLMode  string
-	JWTSecret  string
-	JWTExpiry  time.Duration
+	AppEnv             string
+	AppPort            string
+	DBHost             string
+	DBPort             string
+	DBUser             string
+	DBPassword         string
+	DBName             string
+	DBSSLMode          string
+	JWTSecret          string
+	JWTExpiry          time.Duration
+	TrustedProxies     []string
+	AuthRateLimitRPM   int
+	AuthRateLimitBurst int
 }
 
 // LoadDefault reads configuration from ".env" (if present) and environment variables.
@@ -74,22 +79,33 @@ func Load(envPath string) (*Config, error) {
 		return nil, errors.New("DB_NAME (or POSTGRES_DB) is required")
 	}
 
-	jwtExpiry, err := parseJWTExpiry(v.GetString("JWT_EXPIRY_MINUTES"))
+	jwtExpiryMinutes, err := parsePositiveInt(v.GetString("JWT_EXPIRY_MINUTES"), defaultJWTExpiryMinutes, "JWT_EXPIRY_MINUTES")
+	if err != nil {
+		return nil, err
+	}
+	authRateRPM, err := parsePositiveInt(v.GetString("AUTH_RATE_LIMIT_RPM"), defaultAuthRateLimitRPM, "AUTH_RATE_LIMIT_RPM")
+	if err != nil {
+		return nil, err
+	}
+	authRateBurst, err := parsePositiveInt(v.GetString("AUTH_RATE_LIMIT_BURST"), defaultAuthRateLimitBurst, "AUTH_RATE_LIMIT_BURST")
 	if err != nil {
 		return nil, err
 	}
 
 	return &Config{
-		AppEnv:     appEnv,
-		AppPort:    appPort,
-		DBHost:     dbHost,
-		DBPort:     dbPort,
-		DBUser:     dbUser,
-		DBPassword: dbPassword,
-		DBName:     dbName,
-		DBSSLMode:  dbSSLMode,
-		JWTSecret:  jwtSecret,
-		JWTExpiry:  jwtExpiry,
+		AppEnv:             appEnv,
+		AppPort:            appPort,
+		DBHost:             dbHost,
+		DBPort:             dbPort,
+		DBUser:             dbUser,
+		DBPassword:         dbPassword,
+		DBName:             dbName,
+		DBSSLMode:          dbSSLMode,
+		JWTSecret:          jwtSecret,
+		JWTExpiry:          time.Duration(jwtExpiryMinutes) * time.Minute,
+		TrustedProxies:     parseCSV(v.GetString("TRUSTED_PROXIES")),
+		AuthRateLimitRPM:   authRateRPM,
+		AuthRateLimitBurst: authRateBurst,
 	}, nil
 }
 
@@ -140,15 +156,33 @@ func normalizePort(raw string) string {
 	return port
 }
 
-func parseJWTExpiry(raw string) (time.Duration, error) {
+func parsePositiveInt(raw string, defaultVal int, key string) (int, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return time.Duration(defaultJWTExpiryMinutes) * time.Minute, nil
+		return defaultVal, nil
 	}
 
-	minutes, err := strconv.Atoi(trimmed)
-	if err != nil || minutes <= 0 {
-		return 0, fmt.Errorf("invalid JWT_EXPIRY_MINUTES %q: must be a positive integer", raw)
+	val, err := strconv.Atoi(trimmed)
+	if err != nil || val <= 0 {
+		return 0, fmt.Errorf("invalid %s %q: must be a positive integer", key, raw)
 	}
-	return time.Duration(minutes) * time.Minute, nil
+	return val, nil
+}
+
+func parseCSV(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if item := strings.TrimSpace(p); item != "" {
+			out = append(out, item)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
