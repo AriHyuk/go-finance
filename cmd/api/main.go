@@ -47,9 +47,26 @@ func run() error {
 
 	// Clean Architecture wiring
 	userRepo := postgres.NewUserRepository(dbPool)
+	walletRepo := postgres.NewWalletRepository(dbPool)
+	categoryRepo := postgres.NewCategoryRepository(dbPool)
+
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
+	walletService := service.NewWalletService(walletRepo)
+	categoryService := service.NewCategoryService(categoryRepo)
+
 	authHandler := rest.NewAuthHandler(authService, log)
-	router := rest.NewRouter(authHandler, authService, dbPool, log, cfg.IsProduction())
+	walletHandler := rest.NewWalletHandler(walletService, log)
+	categoryHandler := rest.NewCategoryHandler(categoryService, log)
+
+	router := rest.NewRouter(rest.RouterDeps{
+		AuthHandler:     authHandler,
+		WalletHandler:   walletHandler,
+		CategoryHandler: categoryHandler,
+		AuthService:     authService,
+		DB:              dbPool,
+		Log:             log,
+		IsProduction:    cfg.IsProduction(),
+	})
 
 	srv := &http.Server{
 		Addr:              cfg.AppPort,

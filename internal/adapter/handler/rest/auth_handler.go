@@ -17,13 +17,6 @@ type AuthHandler struct {
 	log         *slog.Logger
 }
 
-// ErrorResponse represents standardized error response format
-// Follows the pattern: { "error": "error_code", "message": "human-readable message" }
-type ErrorResponse struct {
-	Error   string `json:"error"`
-	Message string `json:"message"`
-}
-
 // NewAuthHandler creates a new instance of AuthHandler
 // Uses dependency injection for auth service and structured logger
 func NewAuthHandler(authService port.AuthService, log *slog.Logger) *AuthHandler {
@@ -34,18 +27,6 @@ func NewAuthHandler(authService port.AuthService, log *slog.Logger) *AuthHandler
 		authService: authService,
 		log:         log,
 	}
-}
-
-func (h *AuthHandler) bindJSON(c *gin.Context, dst any) bool {
-	if err := c.ShouldBindJSON(dst); err != nil {
-		h.log.Warn("invalid JSON request body", slog.String("path", c.FullPath()))
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error:   "invalid_request",
-			Message: "Invalid JSON request body",
-		})
-		return false
-	}
-	return true
 }
 
 // Register handles POST /auth/register
@@ -60,7 +41,7 @@ func (h *AuthHandler) bindJSON(c *gin.Context, dst any) bool {
 // @Router /auth/register [post]
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req domain.RegisterRequest
-	if !h.bindJSON(c, &req) {
+	if !bindJSON(c, h.log, &req) {
 		return
 	}
 
@@ -105,7 +86,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // @Router /auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req domain.LoginRequest
-	if !h.bindJSON(c, &req) {
+	if !bindJSON(c, h.log, &req) {
 		return
 	}
 
