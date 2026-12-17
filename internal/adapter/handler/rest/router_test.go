@@ -24,13 +24,28 @@ func (s stubDBPinger) Ping(ctx context.Context) error {
 	return s.err
 }
 
+func newTestRouter(mockService *MockAuthService, db rest.DBPinger) *gin.Engine {
+	authHandler := rest.NewAuthHandler(mockService, newDiscardLogger())
+	walletHandler := rest.NewWalletHandler(new(MockWalletService), newDiscardLogger())
+	categoryHandler := rest.NewCategoryHandler(new(MockCategoryService), newDiscardLogger())
+
+	return rest.NewRouter(rest.RouterDeps{
+		AuthHandler:     authHandler,
+		WalletHandler:   walletHandler,
+		CategoryHandler: categoryHandler,
+		AuthService:     mockService,
+		DB:              db,
+		Log:             newDiscardLogger(),
+		IsProduction:    false,
+	})
+}
+
 func TestRouter_HealthProbes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	t.Run("liveness /health returns 200 even when DB is down", func(t *testing.T) {
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
-		router := rest.NewRouter(handler, mockService, stubDBPinger{err: errors.New("db unreachable")}, newDiscardLogger(), false)
+		router := newTestRouter(mockService, stubDBPinger{err: errors.New("db unreachable")})
 
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", "/health", nil)
@@ -44,8 +59,7 @@ func TestRouter_HealthProbes(t *testing.T) {
 
 	t.Run("readiness /ready and /api/health return 200 when DB is connected", func(t *testing.T) {
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
-		router := rest.NewRouter(handler, mockService, stubDBPinger{err: nil}, newDiscardLogger(), false)
+		router := newTestRouter(mockService, stubDBPinger{err: nil})
 
 		for _, path := range []string{"/ready", "/api/health"} {
 			w := httptest.NewRecorder()
@@ -62,8 +76,7 @@ func TestRouter_HealthProbes(t *testing.T) {
 
 	t.Run("readiness /ready and /api/health sanitize DB errors on 503", func(t *testing.T) {
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
-		router := rest.NewRouter(handler, mockService, stubDBPinger{err: errors.New("dial tcp 10.0.0.5:5432: connection refused")}, newDiscardLogger(), false)
+		router := newTestRouter(mockService, stubDBPinger{err: errors.New("dial tcp 10.0.0.5:5432: connection refused")})
 
 		for _, path := range []string{"/ready", "/api/health"} {
 			w := httptest.NewRecorder()
@@ -81,16 +94,24 @@ func TestRouter_HealthProbes(t *testing.T) {
 		}
 	})
 
-	t.Run("protected route enforces JWT guard", func(t *testing.T) {
+	t.Run("protected routes enforce JWT guard including wallets and categories", func(t *testing.T) {
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
-		router := rest.NewRouter(handler, mockService, stubDBPinger{err: nil}, newDiscardLogger(), false)
+		router := newTestRouter(mockService, stubDBPinger{err: nil})
 
-		// Without token -> 401
-		w1 := httptest.NewRecorder()
-		req1 := httptest.NewRequest("GET", "/api/protected", nil)
-		router.ServeHTTP(w1, req1)
-		assert.Equal(t, http.StatusUnauthorized, w1.Code)
+		// Without token -> 401 across all protected groups
+		for _, tc := range []struct {
+			method string
+			path   string
+		}{
+			{"GET", "/api/protected"},
+			{"GET", "/api/wallets"},
+			{"GET", "/api/categories"},
+		} {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			router.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusUnauthorized, w.Code, tc.path)
+		}
 
 		// With valid token -> 200
 		uid := uuid.New()

@@ -15,18 +15,24 @@ type DBPinger interface {
 	Ping(ctx context.Context) error
 }
 
+// RouterDeps groups dependencies required to configure the HTTP router.
+type RouterDeps struct {
+	AuthHandler     *AuthHandler
+	WalletHandler   *WalletHandler
+	CategoryHandler *CategoryHandler
+	AuthService     port.AuthService
+	DB              DBPinger
+	Log             *slog.Logger
+	IsProduction    bool
+}
+
 // NewRouter creates and configures the Gin router with all routes and middleware.
-func NewRouter(
-	authHandler *AuthHandler,
-	authService port.AuthService,
-	db DBPinger,
-	log *slog.Logger,
-	isProduction bool,
-) *gin.Engine {
+func NewRouter(deps RouterDeps) *gin.Engine {
+	log := deps.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	if isProduction {
+	if deps.IsProduction {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
@@ -35,7 +41,7 @@ func NewRouter(
 
 	// Standard Kubernetes/Docker probes at root
 	r.GET("/health", livenessHandler)
-	r.GET("/ready", readinessHandler(db, log))
+	r.GET("/ready", readinessHandler(deps.DB, log))
 
 	// ========================================
 	// API GROUP - All routes under /api
@@ -43,29 +49,31 @@ func NewRouter(
 	apiGroup := r.Group("/api")
 	{
 		// Keep /api/health for backward compatibility without leaking internal DB errors
-		apiGroup.GET("/health", readinessHandler(db, log))
+		apiGroup.GET("/health", readinessHandler(deps.DB, log))
 
 		// ========================================
 		// PUBLIC ROUTES (No Authentication)
 		// ========================================
-		authGroup := apiGroup.Group("/auth")
-		{
-			authGroup.POST("/register", authHandler.Register)
-			authGroup.POST("/login", authHandler.Login)
+		if deps.AuthHandler != nil {
+			authGroup := apiGroup.Group("/auth")
+			{
+				authGroup.POST("/register", deps.AuthHandler.Register)
+				authGroup.POST("/login", deps.AuthHandler.Login)
+			}
 		}
 
 		// ========================================
 		// PROTECTED ROUTES (Require JWT)
 		// ========================================
 		protectedGroup := apiGroup.Group("")
-		protectedGroup.Use(middleware.JWTGuard(authService))
+		protectedGroup.Use(middleware.JWTGuard(deps.AuthService))
 		{
 			protectedGroup.GET("/protected", func(c *gin.Context) {
 				userID, exists := middleware.GetUserIDFromContext(c)
 				if !exists {
-					c.JSON(http.StatusUnauthorized, gin.H{
-						"error":   "unauthorized",
-						"message": "User ID not found in context",
+					c.JSON(http.StatusUnauthorized, ErrorResponse{
+						Error:   "unauthorized",
+						Message: "User ID not found in context",
 					})
 					return
 				}
@@ -75,6 +83,28 @@ func NewRouter(
 					"user_id": userID.String(),
 				})
 			})
+
+			if deps.WalletHandler != nil {
+				walletsGroup := protectedGroup.Group("/wallets")
+				{
+					walletsGroup.POST("", deps.WalletHandler.Create)
+					walletsGroup.GET("", deps.WalletHandler.List)
+					walletsGroup.GET("/:id", deps.WalletHandler.GetByID)
+					walletsGroup.PATCH("/:id", deps.WalletHandler.Update)
+					walletsGroup.DELETE("/:id", deps.WalletHandler.Delete)
+				}
+			}
+
+			if deps.CategoryHandler != nil {
+				categoriesGroup := protectedGroup.Group("/categories")
+				{
+					categoriesGroup.POST("", deps.CategoryHandler.Create)
+					categoriesGroup.GET("", deps.CategoryHandler.List)
+					categoriesGroup.GET("/:id", deps.CategoryHandler.GetByID)
+					categoriesGroup.PATCH("/:id", deps.CategoryHandler.Update)
+					categoriesGroup.DELETE("/:id", deps.CategoryHandler.Delete)
+				}
+			}
 		}
 	}
 
