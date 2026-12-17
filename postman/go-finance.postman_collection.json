@@ -984,6 +984,110 @@
 					"response": []
 				}
 			]
+		},
+		{
+			"name": "Reports",
+			"auth": {
+				"type": "bearer",
+				"bearer": [
+					{
+						"key": "token",
+						"value": "{{access_token}}",
+						"type": "string"
+					}
+				]
+			},
+			"item": [
+				{
+					"name": "Cashflow & Balances Summary",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Contains balances, cashflow, and category breakdown', function () {",
+									"    const json = pm.response.json();",
+									"    pm.expect(json.balances_by_currency).to.be.an('array');",
+									"    pm.expect(json.cashflow_by_currency).to.be.an('array');",
+									"    pm.expect(json.category_breakdown).to.be.an('array');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/reports/summary?currency=IDR",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"reports",
+								"summary"
+							],
+							"query": [
+								{
+									"key": "currency",
+									"value": "IDR"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Monthly Cashflow Trend",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test('Status code is 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Contains months array', function () {",
+									"    pm.expect(pm.response.json().months).to.be.an('array');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_url}}/api/reports/monthly?year=2026&currency=IDR",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"api",
+								"reports",
+								"monthly"
+							],
+							"query": [
+								{
+									"key": "year",
+									"value": "2026"
+								},
+								{
+									"key": "currency",
+									"value": "IDR"
+								}
+							]
+						}
+					},
+					"response": []
+				}
+			]
 		}
 	]
 }
