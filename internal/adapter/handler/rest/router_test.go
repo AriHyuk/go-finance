@@ -29,12 +29,14 @@ func newTestRouter(mockService *MockAuthService, db rest.DBPinger) *gin.Engine {
 	walletHandler := rest.NewWalletHandler(new(MockWalletService), newDiscardLogger())
 	categoryHandler := rest.NewCategoryHandler(new(MockCategoryService), newDiscardLogger())
 	txHandler := rest.NewTransactionHandler(new(MockTransactionService), newDiscardLogger())
+	reportHandler := rest.NewReportHandler(new(MockReportService), newDiscardLogger())
 
 	return rest.NewRouter(rest.RouterDeps{
 		AuthHandler:        authHandler,
 		WalletHandler:      walletHandler,
 		CategoryHandler:    categoryHandler,
 		TransactionHandler: txHandler,
+		ReportHandler:      reportHandler,
 		AuthService:        mockService,
 		DB:                 db,
 		Log:                newDiscardLogger(),
@@ -109,6 +111,8 @@ func TestRouter_HealthProbes(t *testing.T) {
 			{"GET", "/api/wallets"},
 			{"GET", "/api/categories"},
 			{"GET", "/api/transactions"},
+			{"GET", "/api/reports/summary"},
+			{"GET", "/api/reports/monthly"},
 		} {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest(tc.method, tc.path, nil)

@@ -50,22 +50,26 @@ func run() error {
 	walletRepo := postgres.NewWalletRepository(dbPool)
 	categoryRepo := postgres.NewCategoryRepository(dbPool)
 	transactionRepo := postgres.NewTransactionRepository(dbPool)
+	reportRepo := postgres.NewReportRepository(dbPool)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
 	walletService := service.NewWalletService(walletRepo)
 	categoryService := service.NewCategoryService(categoryRepo)
 	transactionService := service.NewTransactionService(transactionRepo)
+	reportService := service.NewReportService(reportRepo)
 
 	authHandler := rest.NewAuthHandler(authService, log)
 	walletHandler := rest.NewWalletHandler(walletService, log)
 	categoryHandler := rest.NewCategoryHandler(categoryService, log)
 	transactionHandler := rest.NewTransactionHandler(transactionService, log)
+	reportHandler := rest.NewReportHandler(reportService, log)
 
 	router := rest.NewRouter(rest.RouterDeps{
 		AuthHandler:        authHandler,
 		WalletHandler:      walletHandler,
 		CategoryHandler:    categoryHandler,
 		TransactionHandler: transactionHandler,
+		ReportHandler:      reportHandler,
 		AuthService:        authService,
 		DB:                 dbPool,
 		Log:                log,
