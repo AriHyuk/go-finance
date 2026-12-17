@@ -5,9 +5,11 @@ import (
 	"errors"
 	"go-finance/internal/core/domain"
 	"go-finance/internal/core/service"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -165,6 +167,28 @@ func TestAuthService_Register(t *testing.T) {
 		assert.Nil(t, result)
 		assert.ErrorIs(t, err, domain.ErrValidationFailed)
 	})
+
+	t.Run("should fail when password exceeds 72 UTF-8 bytes", func(t *testing.T) {
+		// Arrange
+		mockRepo := new(MockUserRepository)
+		authService := service.NewAuthService(mockRepo, jwtSecret)
+
+		// 20 multi-byte emojis = 20 runes (passes max=72), but 80 bytes (> 72-byte bcrypt limit)
+		req := domain.RegisterRequest{
+			Email:    "test@example.com",
+			Password: strings.Repeat("🔒", 20),
+			FullName: "Test User",
+		}
+
+		// Act
+		result, err := authService.Register(context.Background(), req)
+
+		// Assert
+		assert.Error(t, err)
+		assert.Nil(t, result)
+		assert.ErrorIs(t, err, domain.ErrValidationFailed)
+		mockRepo.AssertNotCalled(t, "Create", mock.Anything, mock.Anything)
+	})
 }
 
 // ========================================
@@ -257,7 +281,7 @@ func TestAuthService_Login(t *testing.T) {
 		// Assert
 		assert.Error(t, err)
 		assert.Nil(t, result)
-		assert.ErrorIs(t, err, domain.ErrUserNotFound)
+		assert.ErrorIs(t, err, domain.ErrInvalidCredentials)
 		mockRepo.AssertExpectations(t)
 	})
 
@@ -389,6 +413,52 @@ func TestAuthService_ValidateToken(t *testing.T) {
 		assert.Error(t, err)
 		assert.Equal(t, uuid.Nil, userID)
 		assert.ErrorIs(t, err, domain.ErrUnauthorized)
+	})
+
+	t.Run("should fail with expired token", func(t *testing.T) {
+		// Arrange
+		mockRepo := new(MockUserRepository)
+		authService := service.NewAuthService(mockRepo, jwtSecret)
+
+		expiredClaims := jwt.RegisteredClaims{
+			Subject:   uuid.New().String(),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Minute)),
+			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-16 * time.Minute)),
+		}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, expiredClaims).SignedString([]byte(jwtSecret))
+		assert.NoError(t, err)
+
+		// Act
+		userID, err := authService.ValidateToken(token)
+
+		// Assert
+		assert.Error(t, err)
+		assert.Equal(t, uuid.Nil, userID)
+		assert.ErrorIs(t, err, domain.ErrUnauthorized)
+	})
+
+	t.Run("should fail with nil UUID or invalid subject", func(t *testing.T) {
+		// Arrange
+		mockRepo := new(MockUserRepository)
+		authService := service.NewAuthService(mockRepo, jwtSecret)
+
+		for _, subject := range []string{"", uuid.Nil.String(), "not-a-uuid"} {
+			claims := jwt.RegisteredClaims{
+				Subject:   subject,
+				ExpiresAt: jwt.NewNumericDate(time.Now().Add(5 * time.Minute)),
+				IssuedAt:  jwt.NewNumericDate(time.Now()),
+			}
+			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(jwtSecret))
+			assert.NoError(t, err)
+
+			// Act
+			userID, err := authService.ValidateToken(token)
+
+			// Assert
+			assert.Error(t, err)
+			assert.Equal(t, uuid.Nil, userID)
+			assert.ErrorIs(t, err, domain.ErrUnauthorized)
+		}
 	})
 }
 

@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const userIDContextKey = "user_id"
+
 // ErrorResponse represents standardized error response
 type ErrorResponse struct {
 	Error   string `json:"error"`
@@ -42,7 +44,15 @@ func JWTGuard(authService port.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		tokenString := parts[1]
+		tokenString := strings.TrimSpace(parts[1])
+		if tokenString == "" {
+			c.JSON(http.StatusUnauthorized, ErrorResponse{
+				Error:   "unauthorized",
+				Message: "Missing token in Authorization header",
+			})
+			c.Abort()
+			return
+		}
 
 		// CRITICAL SECURITY: NEVER log the token value
 		// Logging tokens can expose them in logs and compromise security
@@ -61,7 +71,7 @@ func JWTGuard(authService port.AuthService) gin.HandlerFunc {
 
 		// 4. Inject user ID into Gin context for downstream handlers
 		// This allows handlers to access the authenticated user ID
-		c.Set("user_id", userID)
+		c.Set(userIDContextKey, userID)
 
 		// 5. Continue to next handler
 		c.Next()
@@ -71,7 +81,7 @@ func JWTGuard(authService port.AuthService) gin.HandlerFunc {
 // GetUserIDFromContext retrieves the authenticated user ID from Gin context
 // This is a helper function for handlers that need the user ID
 func GetUserIDFromContext(c *gin.Context) (uuid.UUID, bool) {
-	userID, exists := c.Get("user_id")
+	userID, exists := c.Get(userIDContextKey)
 	if !exists {
 		return uuid.Nil, false
 	}

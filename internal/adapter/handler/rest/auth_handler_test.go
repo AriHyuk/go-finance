@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"go-finance/internal/adapter/handler/rest"
 	"go-finance/internal/core/domain"
 	"net/http"
@@ -190,6 +191,36 @@ func TestAuthHandler_Register(t *testing.T) {
 		// Assert
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
+
+	t.Run("should fail with internal server error - 500 Internal Server Error", func(t *testing.T) {
+		// Arrange
+		mockService := new(MockAuthService)
+		handler := rest.NewAuthHandler(mockService)
+		router := setupTestRouter(handler)
+
+		mockService.On("Register", mock.Anything, mock.Anything).Return(nil, errors.New("unexpected db error"))
+
+		reqBody := domain.RegisterRequest{
+			Email:    "test@example.com",
+			Password: "SecurePass123",
+			FullName: "Test User",
+		}
+		jsonBody, _ := json.Marshal(reqBody)
+
+		// Act
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/auth/register", bytes.NewBuffer(jsonBody))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+
+		// Assert
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		var response map[string]string
+		err := json.Unmarshal(w.Body.Bytes(), &response)
+		assert.NoError(t, err)
+		assert.Equal(t, "internal_error", response["error"])
+		mockService.AssertExpectations(t)
+	})
 }
 
 // ========================================
@@ -356,5 +387,34 @@ func TestAuthHandler_Login(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("should fail with internal server error - 500 Internal Server Error", func(t *testing.T) {
+		// Arrange
+		mockService := new(MockAuthService)
+		handler := rest.NewAuthHandler(mockService)
+		router := setupTestRouter(handler)
+
+		mockService.On("Login", mock.Anything, mock.Anything).Return(nil, errors.New("unexpected db error"))
+
+		reqBody := domain.LoginRequest{
+			Email:    "test@example.com",
+			Password: "SecurePass123",
+		}
+		jsonBody, _ := json.Marshal(reqBody)
+
+		// Act
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/auth/login", bytes.NewBuffer(jsonBody))
+		req.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, req)
+
+		// Assert
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		var response map[string]string
+		err := json.Unmarshal(w.Body.Bytes(), &response)
+		assert.NoError(t, err)
+		assert.Equal(t, "internal_error", response["error"])
+		mockService.AssertExpectations(t)
 	})
 }

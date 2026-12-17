@@ -174,7 +174,8 @@ func TestJWTGuard_MissingToken(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
-		assert.Contains(t, w.Body.String(), "missing_token")
+		assert.Contains(t, w.Body.String(), "unauthorized")
+		assert.Contains(t, w.Body.String(), "Missing Authorization header")
 	})
 
 	t.Run("should reject request with empty Authorization header - 401", func(t *testing.T) {
@@ -205,7 +206,8 @@ func TestJWTGuard_MissingToken(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
-		assert.Contains(t, w.Body.String(), "invalid_token_format")
+		assert.Contains(t, w.Body.String(), "unauthorized")
+		assert.Contains(t, w.Body.String(), "Invalid Authorization header format")
 	})
 
 	t.Run("should reject request with only 'Bearer' without token - 401", func(t *testing.T) {
@@ -221,6 +223,8 @@ func TestJWTGuard_MissingToken(t *testing.T) {
 
 		// Assert
 		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.Contains(t, w.Body.String(), "unauthorized")
+		mockService.AssertNotCalled(t, "ValidateToken", mock.Anything)
 	})
 }
 
@@ -237,7 +241,7 @@ func TestGetUserIDFromContext(t *testing.T) {
 		
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Set("userID", expectedUserID)
+		c.Set("user_id", expectedUserID)
 
 		// Act
 		userID, exists := middleware.GetUserIDFromContext(c)
@@ -264,7 +268,7 @@ func TestGetUserIDFromContext(t *testing.T) {
 		// Arrange
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Set("userID", "not-a-uuid")
+		c.Set("user_id", "not-a-uuid")
 
 		// Act
 		userID, exists := middleware.GetUserIDFromContext(c)

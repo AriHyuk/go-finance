@@ -40,8 +40,8 @@ type AuthService interface {
 	Register(ctx context.Context, req domain.RegisterRequest) (*domain.UserResponse, error)
 
 	// Login authenticates a user and returns a JWT access token
-	// Returns domain error ErrInvalidCredentials if credentials are wrong
-	// Returns domain error ErrUserNotFound if user doesn't exist
+	// Returns domain error ErrInvalidCredentials if email or password is invalid (anti-enumeration)
+	// Returns domain error ErrValidationFailed if input is invalid
 	Login(ctx context.Context, req domain.LoginRequest) (*domain.AuthResponse, error)
 
 	// ValidateToken validates a JWT token and returns the user ID

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go-finance/internal/core/domain"
 	"go-finance/internal/core/port"
@@ -20,13 +21,6 @@ type authService struct {
 	userRepo  port.UserRepository
 	validator *validator.Validate
 	jwtSecret string
-}
-
-// JWTClaims represents the custom claims for JWT tokens
-// Uses standard JWT claims with additional user information
-type JWTClaims struct {
-	UserID uuid.UUID `json:"sub"` // Subject: User ID
-	jwt.RegisteredClaims
 }
 
 // NewAuthService creates a new instance of AuthService
@@ -54,6 +48,11 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 	if err := s.validator.Struct(req); err != nil {
 		// Wrap validation errors for better error messages
 		return nil, fmt.Errorf("%w: %v", domain.ErrValidationFailed, err)
+	}
+
+	// Enforce bcrypt's 72-byte limit explicitly because validator's max=72 counts runes, not UTF-8 bytes
+	if len(req.Password) > 72 {
+		return nil, fmt.Errorf("%w: password must not exceed 72 bytes", domain.ErrValidationFailed)
 	}
 
 	// 3. Hash password using bcrypt with cost 12 (per backend.md security rule)
@@ -96,7 +95,7 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 	if err != nil {
 		// Repository returns domain.ErrUserNotFound if user doesn't exist
 		// Map it to invalid credentials (don't reveal whether email exists)
-		if err == domain.ErrUserNotFound {
+		if errors.Is(err, domain.ErrUserNotFound) {
 			return nil, domain.ErrInvalidCredentials
 		}
 		return nil, err
@@ -125,8 +124,12 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 
 // ValidateToken validates a JWT token and returns the user ID
 func (s *authService) ValidateToken(tokenString string) (uuid.UUID, error) {
+	if strings.TrimSpace(tokenString) == "" {
+		return uuid.Nil, domain.ErrUnauthorized
+	}
+
 	// Parse and validate token
-	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
+	token, err := jwt.ParseWithClaims(tokenString, &jwt.RegisteredClaims{}, func(token *jwt.Token) (interface{}, error) {
 		// Verify signing method is HMAC (prevent algorithm confusion attacks)
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -139,25 +142,27 @@ func (s *authService) ValidateToken(tokenString string) (uuid.UUID, error) {
 	}
 
 	// Extract claims
-	claims, ok := token.Claims.(*JWTClaims)
+	claims, ok := token.Claims.(*jwt.RegisteredClaims)
 	if !ok || !token.Valid {
 		return uuid.Nil, domain.ErrUnauthorized
 	}
 
-	return claims.UserID, nil
+	userID, err := uuid.Parse(claims.Subject)
+	if err != nil || userID == uuid.Nil {
+		return uuid.Nil, domain.ErrUnauthorized
+	}
+
+	return userID, nil
 }
 
 // generateToken creates a JWT access token with 15-minute expiry
 func (s *authService) generateToken(userID uuid.UUID) (string, error) {
 	// Create claims with 15-minute expiry (per task-auth.md requirement)
 	now := time.Now()
-	claims := JWTClaims{
-		UserID: userID,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   userID.String(), // sub: user ID
-			ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)), // exp: 15 minutes
-			IssuedAt:  jwt.NewNumericDate(now), // iat: issued at timestamp
-		},
+	claims := jwt.RegisteredClaims{
+		Subject:   userID.String(),                             // sub: user ID
+		ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)), // exp: 15 minutes
+		IssuedAt:  jwt.NewNumericDate(now),                     // iat: issued at timestamp
 	}
 
 	// Create token with HMAC-SHA256 signing method

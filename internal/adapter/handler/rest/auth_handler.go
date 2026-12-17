@@ -109,7 +109,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	if err != nil {
 		// Map domain errors to HTTP status codes
 		switch {
-		case errors.Is(err, domain.ErrInvalidCredentials):
+		case errors.Is(err, domain.ErrInvalidCredentials), errors.Is(err, domain.ErrUserNotFound):
 			c.JSON(http.StatusUnauthorized, ErrorResponse{
 				Error:   "invalid_credentials",
 				Message: "Invalid email or password",
