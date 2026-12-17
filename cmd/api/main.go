@@ -49,23 +49,27 @@ func run() error {
 	userRepo := postgres.NewUserRepository(dbPool)
 	walletRepo := postgres.NewWalletRepository(dbPool)
 	categoryRepo := postgres.NewCategoryRepository(dbPool)
+	transactionRepo := postgres.NewTransactionRepository(dbPool)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, cfg.JWTExpiry)
 	walletService := service.NewWalletService(walletRepo)
 	categoryService := service.NewCategoryService(categoryRepo)
+	transactionService := service.NewTransactionService(transactionRepo)
 
 	authHandler := rest.NewAuthHandler(authService, log)
 	walletHandler := rest.NewWalletHandler(walletService, log)
 	categoryHandler := rest.NewCategoryHandler(categoryService, log)
+	transactionHandler := rest.NewTransactionHandler(transactionService, log)
 
 	router := rest.NewRouter(rest.RouterDeps{
-		AuthHandler:     authHandler,
-		WalletHandler:   walletHandler,
-		CategoryHandler: categoryHandler,
-		AuthService:     authService,
-		DB:              dbPool,
-		Log:             log,
-		IsProduction:    cfg.IsProduction(),
+		AuthHandler:        authHandler,
+		WalletHandler:      walletHandler,
+		CategoryHandler:    categoryHandler,
+		TransactionHandler: transactionHandler,
+		AuthService:        authService,
+		DB:                 dbPool,
+		Log:                log,
+		IsProduction:       cfg.IsProduction(),
 	})
 
 	srv := &http.Server{
