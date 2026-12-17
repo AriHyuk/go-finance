@@ -21,6 +21,7 @@ type RouterDeps struct {
 	WalletHandler      *WalletHandler
 	CategoryHandler    *CategoryHandler
 	TransactionHandler *TransactionHandler
+	ReportHandler      *ReportHandler
 	AuthService        port.AuthService
 	DB                 DBPinger
 	Log                *slog.Logger
@@ -115,6 +116,14 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 					txGroup.GET("/:id", deps.TransactionHandler.GetByID)
 					txGroup.PATCH("/:id", deps.TransactionHandler.Update)
 					txGroup.DELETE("/:id", deps.TransactionHandler.Delete)
+				}
+			}
+
+			if deps.ReportHandler != nil {
+				reportsGroup := protectedGroup.Group("/reports")
+				{
+					reportsGroup.GET("/summary", deps.ReportHandler.Summary)
+					reportsGroup.GET("/monthly", deps.ReportHandler.Monthly)
 				}
 			}
 		}
