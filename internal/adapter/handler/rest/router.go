@@ -26,6 +26,9 @@ type RouterDeps struct {
 	DB                 DBPinger
 	Log                *slog.Logger
 	IsProduction       bool
+	TrustedProxies     []string
+	AuthRateLimitRPM   int
+	AuthRateLimitBurst int
 }
 
 // NewRouter creates and configures the Gin router with all routes and middleware.
@@ -40,6 +43,11 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 
 	r := gin.New()
 	r.Use(gin.Logger(), gin.Recovery())
+
+	if err := r.SetTrustedProxies(deps.TrustedProxies); err != nil {
+		log.Warn("invalid TRUSTED_PROXIES configuration; disabling proxy trust", slog.Any("error", err))
+		_ = r.SetTrustedProxies(nil)
+	}
 
 	// Standard Kubernetes/Docker probes at root
 	r.GET("/health", livenessHandler)
@@ -58,6 +66,10 @@ func NewRouter(deps RouterDeps) *gin.Engine {
 		// ========================================
 		if deps.AuthHandler != nil {
 			authGroup := apiGroup.Group("/auth")
+			authGroup.Use(middleware.RateLimit(middleware.RateLimiterConfig{
+				RequestsPerMinute: deps.AuthRateLimitRPM,
+				Burst:             deps.AuthRateLimitBurst,
+			}))
 			{
 				authGroup.POST("/register", deps.AuthHandler.Register)
 				authGroup.POST("/login", deps.AuthHandler.Login)

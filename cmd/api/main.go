@@ -74,6 +74,9 @@ func run() error {
 		DB:                 dbPool,
 		Log:                log,
 		IsProduction:       cfg.IsProduction(),
+		TrustedProxies:     cfg.TrustedProxies,
+		AuthRateLimitRPM:   cfg.AuthRateLimitRPM,
+		AuthRateLimitBurst: cfg.AuthRateLimitBurst,
 	})
 
 	srv := &http.Server{

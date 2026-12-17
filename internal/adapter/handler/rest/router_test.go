@@ -1,6 +1,7 @@
 package rest_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -138,5 +140,39 @@ func TestRouter_HealthProbes(t *testing.T) {
 		req3.Header.Set("Authorization", "Bearer bad.token")
 		router.ServeHTTP(w3, req3)
 		assert.Equal(t, http.StatusUnauthorized, w3.Code)
+	})
+
+	t.Run("auth endpoints enforce rate limiting", func(t *testing.T) {
+		mockService := new(MockAuthService)
+		mockService.On("Login", mock.Anything, mock.Anything).Return(nil, domain.ErrInvalidCredentials)
+
+		router := rest.NewRouter(rest.RouterDeps{
+			AuthHandler:        rest.NewAuthHandler(mockService, newDiscardLogger()),
+			AuthService:        mockService,
+			DB:                 stubDBPinger{err: nil},
+			Log:                newDiscardLogger(),
+			AuthRateLimitRPM:   6,
+			AuthRateLimitBurst: 2,
+		})
+
+		body := []byte(`{"email":"test@example.com","password":"wrong"}`)
+		for i := 0; i < 2; i++ {
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest("POST", "/api/auth/login", bytes.NewBuffer(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.RemoteAddr = "198.51.100.77:5555"
+			router.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
+		}
+
+		// 3rd rapid request hits burst limit -> 429 Too Many Requests
+		wLimited := httptest.NewRecorder()
+		reqLimited := httptest.NewRequest("POST", "/api/auth/login", bytes.NewBuffer(body))
+		reqLimited.Header.Set("Content-Type", "application/json")
+		reqLimited.RemoteAddr = "198.51.100.77:6666"
+		router.ServeHTTP(wLimited, reqLimited)
+		assert.Equal(t, http.StatusTooManyRequests, wLimited.Code)
+		assert.Contains(t, wLimited.Body.String(), "rate_limit_exceeded")
+		assert.NotEmpty(t, wLimited.Header().Get("Retry-After"))
 	})
 }
