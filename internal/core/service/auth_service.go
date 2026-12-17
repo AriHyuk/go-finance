@@ -15,26 +15,33 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+const defaultJWTExpiry = 15 * time.Minute
+
 // authService is the implementation of port.AuthService
 // This is the CORE business logic layer in Clean Architecture
 type authService struct {
 	userRepo  port.UserRepository
 	validator *validator.Validate
 	jwtSecret string
+	jwtExpiry time.Duration
 }
 
 // NewAuthService creates a new instance of AuthService
-// Uses dependency injection for repository and JWT secret
-func NewAuthService(userRepo port.UserRepository, jwtSecret string) port.AuthService {
+// Uses dependency injection for repository, JWT secret, and token expiry duration
+func NewAuthService(userRepo port.UserRepository, jwtSecret string, jwtExpiry time.Duration) port.AuthService {
 	// Validate that JWT secret is provided (fail-fast principle)
 	if jwtSecret == "" {
 		panic("JWT_SECRET must not be empty - this is a critical security requirement")
+	}
+	if jwtExpiry <= 0 {
+		jwtExpiry = defaultJWTExpiry
 	}
 
 	return &authService{
 		userRepo:  userRepo,
 		validator: validator.New(),
 		jwtSecret: jwtSecret,
+		jwtExpiry: jwtExpiry,
 	}
 }
 
@@ -155,14 +162,13 @@ func (s *authService) ValidateToken(tokenString string) (uuid.UUID, error) {
 	return userID, nil
 }
 
-// generateToken creates a JWT access token with 15-minute expiry
+// generateToken creates a JWT access token with the configured expiry duration
 func (s *authService) generateToken(userID uuid.UUID) (string, error) {
-	// Create claims with 15-minute expiry (per task-auth.md requirement)
 	now := time.Now()
 	claims := jwt.RegisteredClaims{
-		Subject:   userID.String(),                             // sub: user ID
-		ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)), // exp: 15 minutes
-		IssuedAt:  jwt.NewNumericDate(now),                     // iat: issued at timestamp
+		Subject:   userID.String(),                               // sub: user ID
+		ExpiresAt: jwt.NewNumericDate(now.Add(s.jwtExpiry)),      // exp: configured expiry
+		IssuedAt:  jwt.NewNumericDate(now),                       // iat: issued at timestamp
 	}
 
 	// Create token with HMAC-SHA256 signing method

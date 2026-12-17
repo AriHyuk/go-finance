@@ -1,35 +1,34 @@
-FROM golang:alpine AS builder
+FROM golang:1.24-alpine AS builder
 
 WORKDIR /app
 
-# Download dependencies dulu (di-cache biar build selanjutnya cepet)
+# Download dependencies first for layer caching
 COPY go.mod go.sum ./
 RUN go mod download
 
 # Copy source code
 COPY . .
 
-# Build binary aplikasi
-# -o main: nama output binary
-# ./cmd/api: lokasi main.go kamu
-RUN go build -o main ./cmd/api
+# Build static binary without CGO
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o main ./cmd/api
 
 # --- Stage 2: Run ---
-FROM alpine:latest
+FROM alpine:3.21
 
 WORKDIR /app
 
-# Install sertifikat SSL (penting kalo app kamu request ke https luar)
-RUN apk --no-cache add ca-certificates
+# Install CA certificates and create dedicated non-root user
+RUN apk --no-cache add ca-certificates \
+    && addgroup -S appgroup \
+    && adduser -S appuser -G appgroup
 
-# Copy binary dari Stage 1
 COPY --from=builder /app/main .
-# COPY --from=builder /app/.env . 
-# Note: Di production asli, .env jangan di-copy, tapi inject dari secret manager. 
-# Untuk belajar/dev, copy .env gapapa.
 
-# Expose port (sesuai app kamu)
+USER appuser
+
 EXPOSE 8080
 
-# Jalankan
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8080/health || exit 1
+
 CMD ["./main"]

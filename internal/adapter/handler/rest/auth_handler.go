@@ -4,6 +4,7 @@ import (
 	"errors"
 	"go-finance/internal/core/domain"
 	"go-finance/internal/core/port"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -13,6 +14,7 @@ import (
 // This is an ADAPTER in Clean Architecture (HTTP -> Domain)
 type AuthHandler struct {
 	authService port.AuthService
+	log         *slog.Logger
 }
 
 // ErrorResponse represents standardized error response format
@@ -23,11 +25,27 @@ type ErrorResponse struct {
 }
 
 // NewAuthHandler creates a new instance of AuthHandler
-// Uses dependency injection for auth service
-func NewAuthHandler(authService port.AuthService) *AuthHandler {
+// Uses dependency injection for auth service and structured logger
+func NewAuthHandler(authService port.AuthService, log *slog.Logger) *AuthHandler {
+	if log == nil {
+		log = slog.Default()
+	}
 	return &AuthHandler{
 		authService: authService,
+		log:         log,
 	}
+}
+
+func (h *AuthHandler) bindJSON(c *gin.Context, dst any) bool {
+	if err := c.ShouldBindJSON(dst); err != nil {
+		h.log.Warn("invalid JSON request body", slog.String("path", c.FullPath()))
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error:   "invalid_request",
+			Message: "Invalid JSON request body",
+		})
+		return false
+	}
+	return true
 }
 
 // Register handles POST /auth/register
@@ -42,20 +60,14 @@ func NewAuthHandler(authService port.AuthService) *AuthHandler {
 // @Router /auth/register [post]
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req domain.RegisterRequest
-
-	// Bind and validate JSON request body
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error:   "invalid_request",
-			Message: "Invalid request body: " + err.Error(),
-		})
+	if !h.bindJSON(c, &req) {
 		return
 	}
 
 	// Call service layer to register user
 	user, err := h.authService.Register(c.Request.Context(), req)
 	if err != nil {
-		// Map domain errors to HTTP status codes
+		// Map domain errors to HTTP status codes without leaking internal details
 		switch {
 		case errors.Is(err, domain.ErrDuplicateEmail):
 			c.JSON(http.StatusConflict, ErrorResponse{
@@ -65,11 +77,10 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		case errors.Is(err, domain.ErrValidationFailed):
 			c.JSON(http.StatusBadRequest, ErrorResponse{
 				Error:   "validation_failed",
-				Message: err.Error(),
+				Message: "Validation failed. Please check your input fields.",
 			})
 		default:
-			// CRITICAL: Don't expose internal errors to clients
-			// Log the actual error internally but return generic message
+			h.log.Error("failed to register user", slog.Any("error", err))
 			c.JSON(http.StatusInternalServerError, ErrorResponse{
 				Error:   "internal_error",
 				Message: "Failed to register user",
@@ -94,20 +105,14 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // @Router /auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req domain.LoginRequest
-
-	// Bind and validate JSON request body
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error:   "invalid_request",
-			Message: "Invalid request body: " + err.Error(),
-		})
+	if !h.bindJSON(c, &req) {
 		return
 	}
 
 	// Call service layer to authenticate user
 	authResponse, err := h.authService.Login(c.Request.Context(), req)
 	if err != nil {
-		// Map domain errors to HTTP status codes
+		// Map domain errors to HTTP status codes without leaking internal details
 		switch {
 		case errors.Is(err, domain.ErrInvalidCredentials), errors.Is(err, domain.ErrUserNotFound):
 			c.JSON(http.StatusUnauthorized, ErrorResponse{
@@ -117,10 +122,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		case errors.Is(err, domain.ErrValidationFailed):
 			c.JSON(http.StatusBadRequest, ErrorResponse{
 				Error:   "validation_failed",
-				Message: err.Error(),
+				Message: "Validation failed. Please check your input fields.",
 			})
 		default:
-			// CRITICAL: Don't expose internal errors to clients
+			h.log.Error("failed to authenticate user", slog.Any("error", err))
 			c.JSON(http.StatusInternalServerError, ErrorResponse{
 				Error:   "internal_error",
 				Message: "Failed to authenticate user",

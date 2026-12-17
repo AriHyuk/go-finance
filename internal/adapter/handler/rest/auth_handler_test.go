@@ -7,6 +7,8 @@ import (
 	"errors"
 	"go-finance/internal/adapter/handler/rest"
 	"go-finance/internal/core/domain"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -51,6 +53,10 @@ func (m *MockAuthService) ValidateToken(tokenString string) (uuid.UUID, error) {
 // TEST SETUP
 // ========================================
 
+func newDiscardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
 func setupTestRouter(handler *rest.AuthHandler) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -72,7 +78,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	t.Run("should register user successfully - 201 Created", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		userResponse := &domain.UserResponse{
@@ -115,7 +121,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	t.Run("should fail with duplicate email - 409 Conflict", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Register", mock.Anything, mock.Anything).Return(nil, domain.ErrDuplicateEmail)
@@ -146,7 +152,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	t.Run("should fail with validation error - 400 Bad Request", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Register", mock.Anything, mock.Anything).Return(nil, domain.ErrValidationFailed)
@@ -177,7 +183,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	t.Run("should fail with invalid JSON - 400 Bad Request", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		invalidJSON := []byte(`{"email": "test@example.com", "password": }`)
@@ -195,7 +201,7 @@ func TestAuthHandler_Register(t *testing.T) {
 	t.Run("should fail with internal server error - 500 Internal Server Error", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Register", mock.Anything, mock.Anything).Return(nil, errors.New("unexpected db error"))
@@ -231,7 +237,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should login successfully - 200 OK", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		authResponse := &domain.AuthResponse{
@@ -276,7 +282,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should fail with invalid credentials - 401 Unauthorized", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Login", mock.Anything, mock.Anything).Return(nil, domain.ErrInvalidCredentials)
@@ -306,7 +312,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should fail with user not found - 401 Unauthorized", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Login", mock.Anything, mock.Anything).Return(nil, domain.ErrUserNotFound)
@@ -332,7 +338,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should fail with validation error - 400 Bad Request", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Login", mock.Anything, mock.Anything).Return(nil, domain.ErrValidationFailed)
@@ -358,7 +364,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should fail with invalid JSON - 400 Bad Request", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		invalidJSON := []byte(`{"email": }`)
@@ -376,7 +382,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should fail with empty request body - 400 Bad Request", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		// Act
@@ -392,7 +398,7 @@ func TestAuthHandler_Login(t *testing.T) {
 	t.Run("should fail with internal server error - 500 Internal Server Error", func(t *testing.T) {
 		// Arrange
 		mockService := new(MockAuthService)
-		handler := rest.NewAuthHandler(mockService)
+		handler := rest.NewAuthHandler(mockService, newDiscardLogger())
 		router := setupTestRouter(handler)
 
 		mockService.On("Login", mock.Anything, mock.Anything).Return(nil, errors.New("unexpected db error"))

@@ -3,16 +3,21 @@ package database
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func NewPostgresConnection(dsn string) (*pgxpool.Pool, error) {
+// NewPostgresConnection initializes a pgx connection pool with retry logic.
+func NewPostgresConnection(ctx context.Context, dsn string, log *slog.Logger) (*pgxpool.Pool, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("gagal parsing config DB: %w", err)
+		return nil, fmt.Errorf("failed to parse database config: %w", err)
 	}
 
 	config.MaxConns = 10
@@ -20,43 +25,44 @@ func NewPostgresConnection(dsn string) (*pgxpool.Pool, error) {
 	config.MaxConnLifetime = 1 * time.Hour
 	config.MaxConnIdleTime = 30 * time.Minute
 
-	// --- RETRY LOGIC (Code Tambahan) ---
-	var dbPool *pgxpool.Pool
-	var poolErr error
-	counts := 0
-    maxRetries := 5 // Kita coba maksimal 5 kali (total 10 detik)
+	const maxRetries = 5
+	const retryDelay = 2 * time.Second
 
-	for {
-		// Coba buat koneksi
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		
-        // Kita init poolnya
-		dbPool, poolErr = pgxpool.NewWithConfig(ctx, config)
-        
-        // Langsung kita Ping untuk memastikan DB beneran hidup
-		if poolErr == nil {
-			poolErr = dbPool.Ping(ctx)
+	var lastErr error
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		dbPool, err := pgxpool.NewWithConfig(pingCtx, config)
+		if err == nil {
+			err = dbPool.Ping(pingCtx)
+			if err != nil {
+				// Close pool before next retry to avoid leaking background connections
+				dbPool.Close()
+			}
 		}
-		
-        cancel() // Selalu cancel context setelah dipakai biar gak memory leak
+		cancel()
 
-		if poolErr == nil {
-			// SUKSES! Keluar dari loop
-			log.Println("✅ Berhasil terkoneksi ke PostgreSQL")
+		if err == nil {
+			log.Info("connected to PostgreSQL")
 			return dbPool, nil
 		}
 
-		// Kalau Gagal...
-		counts++
-		log.Printf("⚠️ Gagal konek ke DB (Percobaan %d/%d): %v", counts, maxRetries, poolErr)
-		
-		if counts >= maxRetries {
-			// Kalau sudah 5x masih gagal, baru nyerah (return error)
-			return nil, fmt.Errorf("sudah mencoba %d kali tapi tetap gagal: %w", maxRetries, poolErr)
+		lastErr = err
+		log.Warn("failed to connect to PostgreSQL",
+			slog.Int("attempt", attempt),
+			slog.Int("max_retries", maxRetries),
+			slog.Any("error", err),
+		)
+
+		if attempt == maxRetries {
+			break
 		}
 
-		// Tunggu 2 detik sebelum coba lagi
-		log.Println("⏳ Menunggu 2 detik sebelum mencoba lagi...")
-		time.Sleep(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("database connection canceled: %w", ctx.Err())
+		case <-time.After(retryDelay):
+		}
 	}
+
+	return nil, fmt.Errorf("failed to connect to PostgreSQL after %d attempts: %w", maxRetries, lastErr)
 }
